@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "emulator_events.h"
 #include "emulator_files.h"
@@ -39,6 +40,8 @@ unsigned int extraCycles;
 uint64_t cyclesNow = 0;
 bool doIrq = false;
 
+SDL_Semaphore* emulator50hz;
+
 uint64_t cycles(void)
 {
   return cyclesNow / 16;
@@ -60,39 +63,44 @@ void* emulatorInitEmulation(void)
   qlayInitialiseQsound();
   qlayQLSDInitialise();
 
-  emulator_state_t* emu_state = calloc(1, sizeof(emulator_state_t));
+  emulator50hz = SDL_CreateSemaphore(0);
+
+  emulator_state_t* emu_state = SDL_calloc(1, sizeof(emulator_state_t));
+
   return emu_state;
 }
 
-bool emulatorInteration(void* state)
+int emulatorInteration(void* state)
 {
   emulator_state_t* emu_state = (emulator_state_t*)state;
+  printf("Thread Started");
+  while (true) {
+    while ((emu_state->cyclesNow - emu_state->cyclesThen) < FIFTYHZ_CYCLES) {
+      extraCycles = 0;
+      emu_state->cyclesNow += m68k_execute(1) + extraCycles;
 
-  while ((emu_state->cyclesNow - emu_state->cyclesThen) < FIFTYHZ_CYCLES) {
-    extraCycles = 0;
-    emu_state->cyclesNow += m68k_execute(1) + extraCycles;
+      if ((emu_state->cyclesNow - emu_state->cyclesMdv) > MDV_CYCLES) {
+        do_mdv_tick();
 
-    if ((emu_state->cyclesNow - emu_state->cyclesMdv) > MDV_CYCLES) {
-      do_mdv_tick();
-
-      emu_state->cyclesMdv += MDV_CYCLES;
+        emu_state->cyclesMdv += MDV_CYCLES;
+      }
     }
+
+    emu_state->cyclesThen += FIFTYHZ_CYCLES;
+
+    EMU_PC_INTR |= PC_INTRF;
+
+    m68k_set_irq(2);
+
+    // update the RTC register
+    emu_state->frameCount++;
+    if (emu_state->frameCount % 50 == 0) {
+      EMU_PC_CLOCK++;
+    }
+
+    SDL_WaitSemaphore(emulator50hz);
+    // Just in case we missed a tick empty semaphore
+    while (SDL_TryWaitSemaphore(emulator50hz)) { }
   }
-
-  emulatorUpdatePixelBuffer();
-  emulatorRenderScreen();
-
-  EMU_PC_INTR |= PC_INTRF;
-
-  m68k_set_irq(2);
-
-  emu_state->cyclesThen += FIFTYHZ_CYCLES;
-
-  // update the RTC register
-  emu_state->frameCount++;
-  if (emu_state->frameCount % 50 == 0) {
-    EMU_PC_CLOCK++;
-  }
-
   return 0;
 }

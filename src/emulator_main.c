@@ -8,7 +8,6 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <stdio.h>
 
 #include "emulator_events.h"
 #include "emulator_mainloop.h"
@@ -35,7 +34,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
   }
 
   // set the framerate limit
-  emulatorSetRefresh(false);
+  SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, "50");
 
   // BUG: workaround https://github.com/libsdl-org/SDL/issues/12805
 #if __EMSCRIPTEN__
@@ -56,6 +55,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     return SDL_APP_FAILURE;
   }
 
+  SDL_CreateThread(emulatorInteration, "muQLtiple_main_thread", *appstate);
+
   return SDL_APP_CONTINUE;
 }
 
@@ -63,7 +64,10 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 {
   (void)appstate;
 
-  emulatorInteration(appstate);
+  emulatorUpdatePixelBuffer();
+  emulatorRenderScreen();
+
+  SDL_SignalSemaphore(emulator50hz);
 
   return SDL_APP_CONTINUE;
 }

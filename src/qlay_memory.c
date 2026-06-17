@@ -147,7 +147,7 @@ int emulatorInitMemory(void)
         &emulatorMemorySpace()[expromItem->romaddr],
         0);
 
-    free(expromItem->romname);
+    SDL_free(expromItem->romname);
     expromItem->romname = NULL;
   }
   utarray_free(expromArray);

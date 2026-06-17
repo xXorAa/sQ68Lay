@@ -29,6 +29,7 @@ typedef struct {
 
 uint32_t msClk = 0;
 uint32_t msClkNextEvent = 0;
+SDL_Semaphore* emulator50hz;
 
 void* emulatorInitEmulation(void)
 {
@@ -77,35 +78,34 @@ void* emulatorInitEmulation(void)
   emu_state->screenTick = SDL_GetPerformanceFrequency() / 50;
   emu_state->screenThen = SDL_GetPerformanceCounter();
 
+  emulator50hz = SDL_CreateSemaphore(0);
+
   return emu_state;
 }
 
-bool emulatorInteration(void* state)
+int emulatorInteration(void* state)
 {
   emulator_state_t* emu_state = (emulator_state_t*)state;
+  (void)emu_state;
   bool irq = false;
 
-  m68k_execute(50000);
-  uint64_t now = SDL_GetPerformanceCounter();
+  while (true) {
+    m68k_execute(50000);
 
-  if ((now - emu_state->screenThen) > emu_state->screenTick) {
-    emulatorUpdatePixelBuffer();
-    emulatorRenderScreen();
+    if (SDL_TryWaitSemaphore(emulator50hz)) {
+      EMU_PC_INTR |= PC_INTRF;
+      irq = true;
+    }
 
-    EMU_PC_INTR |= PC_INTRF;
-    irq = true;
+    if (utarray_len(q68_kbd_queue)) {
+      Q68_KBD_STATUS |= KBD_RCV;
+      irq = true;
+    }
 
-    emu_state->screenThen += emu_state->screenTick;
-  }
-
-  if (utarray_len(q68_kbd_queue)) {
-    Q68_KBD_STATUS |= KBD_RCV;
-    irq = true;
-  }
-
-  if (irq) {
-    m68k_set_irq(2);
-    irq = false;
+    if (irq) {
+      m68k_set_irq(2);
+      irq = false;
+    }
   }
   return true;
 }
