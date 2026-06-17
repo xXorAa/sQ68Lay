@@ -3,6 +3,10 @@ include(CheckIPOSupported)
 
 project(sq68ux C)
 
+if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+  set(CMAKE_EXECUTABLE_SUFFIX ".html")
+endif()
+
 check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
 
 add_compile_options(-U_FORTIFY_SOURCE -Werror -Wall -Wextra -Wpedantic)
@@ -37,14 +41,6 @@ cmake_path(NORMAL_PATH PROJECT_SOURCE_DIR OUTPUT_VARIABLE
   PROJECT_ROOT_NORMALIZED)
 add_compile_options(-ffile-prefix-map=${PROJECT_ROOT_NORMALIZED}=)
 
-if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
-  set(EM_LINK "-sALLOW_MEMORY_GROWTH")
-  set(QLAY3_LINK
-    "--preload-file" "${CMAKE_SOURCE_DIR}/sqlay3.ini@/sqlay3.ini"
-    "--preload-file"
-    "${CMAKE_SOURCE_DIR}/roms/min1.98a1.bin@/roms/min1.98a1.bin")
-  configure_file(qlay_wrapper_sample.html sqlay3.html COPYONLY)
-endif()
 
 add_custom_target(
   Musashi
@@ -84,6 +80,23 @@ add_dependencies(sq68ux SubmarineGitVersion Musashi)
 
 set_property(TARGET sq68ux PROPERTY C_STANDARD 17)
 
+if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+  target_compile_options(sq68ux
+    PRIVATE
+    -Wno-experimental
+    -pthread
+  )
+  target_link_options(sq68ux
+    PRIVATE
+    -pthread
+    -Wno-pthreads-mem-growth
+    -sALLOW_MEMORY_GROWTH
+    -sMAXIMUM_MEMORY=2GB
+    --preload-file=${CMAKE_SOURCE_DIR}/sq68ux.ini@/sq68ux.ini
+    --preload-file=${CMAKE_SOURCE_DIR}/small.img@/small.img
+  )
+endif()
+
 if(ipo_supported)
   message(STATUS "IPO / LTO enabled")
   set_property(TARGET sq68ux PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
@@ -98,9 +111,8 @@ target_compile_options(
   -Wall
   -Wextra
   -Wpedantic
-  -Werror
   -DMUSASHI_CNF=\"emu68kconf.h\"
-  "$<$<CONFIG:Debug>:-ggdb;-Og>")
+  "$<$<CONFIG:Debug>:-pg>")
 
 set_source_files_properties(
   fatfs/ff.c
@@ -109,8 +121,10 @@ set_source_files_properties(
   "-Wno-overflow"
 )
 
-target_link_options(sq68ux PRIVATE ${EM_LINK} ${QLAY3_LINK}
-  "$<$<CONFIG:Debug>:-ggdb;-Og>")
+target_link_options(sq68ux
+  PRIVATE
+  "$<$<CONFIG:Debug>:-pg>"
+)
 
 if(${CMAKE_SYSTEM_NAME} MATCHES "Windows")
   target_link_libraries(sq68ux PRIVATE SDL3::SDL3-static libssp.a)
@@ -157,6 +171,23 @@ add_dependencies(sqlay3 SubmarineGitVersion Musashi)
 
 set_property(TARGET sqlay3 PROPERTY C_STANDARD 17)
 
+if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+  target_compile_options(sqlay3
+    PRIVATE
+    -Wno-experimental
+    -pthread
+  )
+  target_link_options(
+    sqlay3
+    PRIVATE
+    -pthread
+    -Wno-pthreads-mem-growth
+    -sALLOW_MEMORY_GROWTH
+    -sMAXIMUM_MEMORY=2GB
+    --preload-file=${CMAKE_SOURCE_DIR}/sqlay3.ini@/sqlay3.ini
+    --preload-file=${CMAKE_SOURCE_DIR}/roms/Minerva_1.98j2.bin@/min1.98a1.bin)
+endif()
+
 if(ipo_supported)
   message(STATUS "IPO / LTO enabled")
   set_property(TARGET sqlay3 PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
@@ -166,23 +197,17 @@ endif()
 
 target_compile_options(
   sqlay3
-  PRIVATE -DQLAY_EMU
+  PRIVATE
+  -DQLAY_EMU
   -DEMU_STR="sqlay3"
   -Wall
   -Wextra
   -Wpedantic
-  -Werror
   -DMUSASHI_CNF=\"emu68kconf.h\"
-  "$<$<CONFIG:Debug>:-ggdb;-Og>")
+  "$<$<CONFIG:Debug>:-pg>"
+)
 
-if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
-  target_link_options(
-    sqlay3 PRIVATE -sALLOW_MEMORY_GROWTH
-    --preload-file=${CMAKE_SOURCE_DIR}/sqlay3.ini@/sqlay3.ini
-    --preload-file=${CMAKE_SOURCE_DIR}/roms/min1.98a1.bin@/roms/min1.98a1.bin)
-else()
-  target_link_options(sqlay3 PRIVATE "$<$<CONFIG:Debug>:-ggdb;-Og>")
-endif()
+target_link_options(sqlay3 PRIVATE "$<$<CONFIG:Debug>:-pg>")
 
 if(${CMAKE_SYSTEM_NAME} MATCHES "Windows")
   target_link_libraries(sqlay3 PRIVATE SDL3::SDL3-static libssp.a)
