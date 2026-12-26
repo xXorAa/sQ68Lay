@@ -90,9 +90,11 @@ static bool card_seek(int cardno, uint32_t blknext)
 
 static bool card_write(int cardno, uint32_t blknext, void* data)
 {
-  card_seek(cardno, blknext);
+  if (!card_seek(cardno, blknext)) {
+    return false;
+  }
 
-  size_t resWrite = SDL_WriteIO(cards[0].m_harddisk, data, cards[cardno].m_blksize);
+  size_t resWrite = SDL_WriteIO(cards[cardno].m_harddisk, data, cards[cardno].m_blksize);
 
   if (resWrite != cards[cardno].m_blksize) {
     SDL_LogError(Q68_LOG_SD, "SD%.1d: failed to write %" PRIdMAX,
@@ -106,9 +108,11 @@ static bool card_write(int cardno, uint32_t blknext, void* data)
 
 static bool card_read(int cardno, uint32_t blknext, void* data)
 {
-  card_seek(cardno, blknext);
+  if (!card_seek(cardno, blknext)) {
+    return false;
+  }
 
-  ssize_t resRead = SDL_ReadIO(cards[0].m_harddisk, data, cards[0].m_blksize);
+  size_t resRead = SDL_ReadIO(cards[cardno].m_harddisk, data, cards[cardno].m_blksize);
 
   if (resRead != cards[cardno].m_blksize) {
     SDL_LogError(Q68_LOG_SD,
@@ -238,15 +242,20 @@ void card_byte_in(int cardno, uint8_t m_in_latch)
     do_command(cardno);
     if (cards[cardno].m_state == SD_STATE_DATA_MULTI && cards[cardno].m_out_count == 0) {
       cards[cardno].m_data[0] = 0xfe; // data token
-      card_read(cardno, cards[cardno].m_blknext++,
-          &cards[cardno].m_data[1]);
-      uint16_t crc16 = crc16spi_fujitsu_byte(
-          0, &cards[cardno].m_data[1],
-          cards[cardno].m_blksize);
-      cards[cardno].m_data[cards[cardno].m_blksize + 1] = (crc16 >> 8) & 0xff;
-      cards[cardno].m_data[cards[cardno].m_blksize + 2] = (crc16 & 0xff);
-      send_data(cardno, 1 + cards[cardno].m_blksize + 2,
-          SD_STATE_DATA_MULTI);
+      if (card_read(cardno, cards[cardno].m_blknext,
+              &cards[cardno].m_data[1])) {
+        cards[cardno].m_blknext++;
+        uint16_t crc16 = crc16spi_fujitsu_byte(
+            0, &cards[cardno].m_data[1],
+            cards[cardno].m_blksize);
+        cards[cardno].m_data[cards[cardno].m_blksize + 1] = (crc16 >> 8) & 0xff;
+        cards[cardno].m_data[cards[cardno].m_blksize + 2] = (crc16 & 0xff);
+        send_data(cardno, 1 + cards[cardno].m_blksize + 2,
+            SD_STATE_DATA_MULTI);
+      } else {
+        cards[cardno].m_data[0] = DATA_RESPONSE_IO_ERROR;
+        send_data(cardno, 1, SD_STATE_TRAN);
+      }
     }
     break;
 
@@ -393,17 +402,20 @@ void do_command(int cardno)
       break;
 
     case 16: // CMD16 - SET_BLOCKLEN
-      cards[cardno].m_blksize = ((uint16_t)cards[cardno].m_cmd[3] << 8) | (uint16_t)cards[cardno].m_cmd[4];
-      if (cards[cardno].m_harddisk != NULL) {
-        cards[cardno].m_data[0] = 0;
-      } else {
-        cards[cardno].m_data[0] = 0xff; // indicate an error
-        // if false was returned, it means the hard disk is a CHD file, and we can't resize the
-        // blocks on CHD files.
-        SDL_LogError(
-            Q68_LOG_SD,
-            "spi_sdcard: Couldn't change block size to %d, wrong CHD file?",
-            cards[cardno].m_blksize);
+      {
+        uint16_t requested_blksize = ((uint16_t)cards[cardno].m_cmd[3] << 8)
+            | (uint16_t)cards[cardno].m_cmd[4];
+        // This implementation has a fixed 520-byte transfer buffer and
+        // initializes cards as SDHC, whose block size is fixed at 512 bytes.
+        if ((cards[cardno].m_harddisk != NULL) && (requested_blksize == 512)) {
+          cards[cardno].m_data[0] = 0;
+        } else {
+          cards[cardno].m_data[0] = 0xff; // indicate an error
+          SDL_LogError(
+              Q68_LOG_SD,
+              "spi_sdcard: unsupported block size %u",
+              requested_blksize);
+        }
       }
       send_data(cardno, 1, SD_STATE_TRAN);
       break;
@@ -425,9 +437,7 @@ void do_command(int cardno)
         if (cards[cardno].m_type == SD_TYPE_V2) {
           blk /= cards[cardno].m_blksize;
         }
-        card_read(cardno, blk,
-            &cards[cardno].m_data[3]);
-        {
+        if (card_read(cardno, blk, &cards[cardno].m_data[3])) {
           uint16_t crc16 = crc16spi_fujitsu_byte(
               0, &cards[cardno].m_data[3],
               cards[cardno].m_blksize);
@@ -437,6 +447,10 @@ void do_command(int cardno)
           cards[cardno]
               .m_data[cards[cardno].m_blksize + 4]
               = (crc16 & 0xff);
+        } else {
+          cards[cardno].m_data[0] = DATA_RESPONSE_IO_ERROR;
+          send_data(cardno, 1, SD_STATE_TRAN);
+          break;
         }
         send_data(cardno,
             3 + cards[cardno].m_blksize + 2,
