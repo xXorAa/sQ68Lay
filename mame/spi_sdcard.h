@@ -31,6 +31,7 @@ typedef enum {
 } sd_state;
 
 void card_initialise(SDL_IOStream* sd1, SDL_IOStream* sd2);
+void card_abort_write(int cardno);
 void send_data(int cardno, uint16_t count, sd_state new_state);
 void do_command(int cardno);
 void change_state(int cardno, sd_state new_state);
