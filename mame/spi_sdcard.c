@@ -250,6 +250,8 @@ void card_byte_in(int cardno, uint8_t m_in_latch)
             cards[cardno].m_blksize);
         cards[cardno].m_data[cards[cardno].m_blksize + 1] = (crc16 >> 8) & 0xff;
         cards[cardno].m_data[cards[cardno].m_blksize + 2] = (crc16 & 0xff);
+        // The response delay must emit idle, not repeat the preceding CRC byte.
+        cards[cardno].m_out_latch = 0xff;
         send_data(cardno, 1 + cards[cardno].m_blksize + 2,
             SD_STATE_DATA_MULTI);
       } else {
