@@ -109,10 +109,17 @@ Uint8 qlHardwareRead8(unsigned int addr)
     if (QLSDEnabled) {
       switch (addr - QLSD_IF_BASE) {
       case QLSD_IF_DISABLE:
+        if (EMU_QLSD_SPI_SELECT) {
+          card_abort_write(EMU_QLSD_SPI_SELECT - 1);
+          EMU_QLSD_SPI_SELECT = 0;
+        }
         QLSDEnabled = false;
         SDL_LogDebug(QLAY_LOG_HW, "QL-SD: disabled");
         break;
       case QLSD_IF_RESET:
+        if (EMU_QLSD_SPI_SELECT) {
+          card_abort_write(EMU_QLSD_SPI_SELECT - 1);
+        }
         EMU_QLSD_SPI_SELECT = 0x00;
         EMU_QLSD_MOSI = 0x00;
         EMU_QLSD_CLK = 0x00;
@@ -147,19 +154,31 @@ Uint8 qlHardwareRead8(unsigned int addr)
         break;
       case QLSD_SPI_SELECT0:
         SDL_LogDebug(Q68_LOG_HW, "QL-SD: deselect");
+        if (EMU_QLSD_SPI_SELECT) {
+          card_abort_write(EMU_QLSD_SPI_SELECT - 1);
+        }
         EMU_QLSD_SPI_SELECT = 0;
         break;
       case QLSD_SPI_SELECT1:
+        if (EMU_QLSD_SPI_SELECT && EMU_QLSD_SPI_SELECT != 1) {
+          card_abort_write(EMU_QLSD_SPI_SELECT - 1);
+        }
         EMU_QLSD_SPI_SELECT = 1;
         SDL_LogDebug(Q68_LOG_HW, "QL-SD: select1");
         break;
       case QLSD_SPI_SELECT2:
+        if (EMU_QLSD_SPI_SELECT && EMU_QLSD_SPI_SELECT != 2) {
+          card_abort_write(EMU_QLSD_SPI_SELECT - 1);
+        }
         EMU_QLSD_SPI_SELECT = 2;
         SDL_LogDebug(Q68_LOG_HW, "QL-SD: select2");
         break;
       case QLSD_SPI_SELECT3:
         // we dont support card 3 yet
         // EMU_QLSD_SPI_SELECT = 3;
+        if (EMU_QLSD_SPI_SELECT) {
+          card_abort_write(EMU_QLSD_SPI_SELECT - 1);
+        }
         EMU_QLSD_SPI_SELECT = 0;
         SDL_LogDebug(Q68_LOG_HW, "QL-SD: select3");
         break;

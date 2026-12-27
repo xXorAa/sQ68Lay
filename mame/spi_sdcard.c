@@ -60,7 +60,8 @@ typedef struct {
   bool m_bACMD;
 } card;
 
-card cards[2];
+#define MAX_CARDS 2
+card cards[MAX_CARDS];
 
 void card_initialise(SDL_IOStream* sd1, SDL_IOStream* sd2)
 {
@@ -71,6 +72,22 @@ void card_initialise(SDL_IOStream* sd1, SDL_IOStream* sd2)
   cards[1].m_harddisk = sd2;
   cards[1].m_type = SD_TYPE_HC;
   cards[1].m_blksize = 512;
+}
+
+void card_abort_write(int cardno)
+{
+  if (cardno < 0 || cardno >= MAX_CARDS) {
+    return;
+  }
+
+  if (cards[cardno].m_state == SD_STATE_WRITE_WAITFE
+      || cards[cardno].m_state == SD_STATE_WRITE_DATA) {
+    cards[cardno].m_state = SD_STATE_TRAN;
+    cards[cardno].m_write_ptr = 0;
+    cards[cardno].m_out_ptr = 0;
+    cards[cardno].m_out_count = 0;
+    cards[cardno].m_out_latch = 0xff;
+  }
 }
 
 static bool card_seek(int cardno, uint32_t blknext)
@@ -181,6 +198,10 @@ void latch_in(void)
 
 void card_byte_in(int cardno, uint8_t m_in_latch)
 {
+  if (cardno < 0 || cardno >= MAX_CARDS) {
+    return;
+  }
+
   SDL_LogDebug(Q68_LOG_SD, "SD%.1d: m_in_latch %2.2x", cardno,
       m_in_latch);
 
@@ -272,6 +293,10 @@ void card_byte_in(int cardno, uint8_t m_in_latch)
 
 uint8_t card_byte_out(int cardno)
 {
+  if (cardno < 0 || cardno >= MAX_CARDS) {
+    return 0xff;
+  }
+
   if (cards[cardno].m_harddisk == NULL) {
     return 0xff;
   }
@@ -404,21 +429,21 @@ void do_command(int cardno)
       break;
 
     case 16: // CMD16 - SET_BLOCKLEN
-      {
-        uint16_t requested_blksize = ((uint16_t)cards[cardno].m_cmd[3] << 8)
-            | (uint16_t)cards[cardno].m_cmd[4];
-        // This implementation has a fixed 520-byte transfer buffer and
-        // initializes cards as SDHC, whose block size is fixed at 512 bytes.
-        if ((cards[cardno].m_harddisk != NULL) && (requested_blksize == 512)) {
-          cards[cardno].m_data[0] = 0;
-        } else {
-          cards[cardno].m_data[0] = 0xff; // indicate an error
-          SDL_LogError(
-              Q68_LOG_SD,
-              "spi_sdcard: unsupported block size %u",
-              requested_blksize);
-        }
+    {
+      uint16_t requested_blksize = ((uint16_t)cards[cardno].m_cmd[3] << 8)
+          | (uint16_t)cards[cardno].m_cmd[4];
+      // This implementation has a fixed 520-byte transfer buffer and
+      // initializes cards as SDHC, whose block size is fixed at 512 bytes.
+      if ((cards[cardno].m_harddisk != NULL) && (requested_blksize == 512)) {
+        cards[cardno].m_data[0] = 0;
+      } else {
+        cards[cardno].m_data[0] = 0xff; // indicate an error
+        SDL_LogError(
+            Q68_LOG_SD,
+            "spi_sdcard: unsupported block size %u",
+            requested_blksize);
       }
+    }
       send_data(cardno, 1, SD_STATE_TRAN);
       break;
 

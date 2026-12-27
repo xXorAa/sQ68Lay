@@ -173,6 +173,9 @@ void qlHardwareWrite8(unsigned int addr, uint8_t val)
     }
     return;
   case Q68_MMC1_CS:
+    if (sd1en && !val) {
+      card_abort_write(0);
+    }
     sd1en = !!val;
     SDL_LogDebug(Q68_LOG_HW, "Q68_MMC1_CS: %2.2x", val);
     break;
@@ -209,6 +212,9 @@ void qlHardwareWrite8(unsigned int addr, uint8_t val)
     }
     break;
   case Q68_MMC2_CS:
+    if (sd2en && !val) {
+      card_abort_write(1);
+    }
     sd2en = !!val;
     SDL_LogDebug(Q68_LOG_HW, "Q68_MMC2_CS: %2.2x", val);
     break;
