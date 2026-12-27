@@ -3,6 +3,9 @@ include(CheckIPOSupported)
 
 project(sq68ux C)
 
+option(SQ68LAY_ENABLE_MCP_BRIDGE
+  "Enable the local MCP debug bridge for keyboard and memory access" OFF)
+
 check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
 
 add_compile_options(-U_FORTIFY_SOURCE -Werror -Wall -Wextra -Wpedantic)
@@ -203,3 +206,13 @@ set_source_files_properties(Musashi/m68kops.c PROPERTIES COMPILE_FLAGS
 
 install(TARGETS sq68ux DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
 install(TARGETS sqlay3 DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
+
+if(SQ68LAY_ENABLE_MCP_BRIDGE)
+  if(WIN32 OR EMSCRIPTEN)
+    message(FATAL_ERROR "SQ68LAY_ENABLE_MCP_BRIDGE requires a Unix host")
+  endif()
+  target_sources(sq68ux PRIVATE src/mcp_bridge.c)
+  target_compile_definitions(sq68ux PRIVATE SQ68LAY_MCP_BRIDGE)
+  target_sources(sqlay3 PRIVATE src/mcp_bridge.c)
+  target_compile_definitions(sqlay3 PRIVATE SQ68LAY_MCP_BRIDGE)
+endif()

@@ -359,6 +359,53 @@ void emulatorRenderScreen(void)
   SDL_RenderPresent(emulatorRenderer);
 }
 
+bool emulatorCaptureScreen(uint8_t** pixels, uint32_t* width,
+    uint32_t* height)
+{
+  if (!pixels || !width || !height || emulatorCurrentMode < 0
+      || (size_t)emulatorCurrentMode >= SDL_arraysize(qlModes)) {
+    return false;
+  }
+
+  *pixels = NULL;
+  *width = 0;
+  *height = 0;
+
+  SDL_Surface* surface = qlModes[emulatorCurrentMode].surface;
+  if (!surface) {
+    return false;
+  }
+
+  emulatorUpdatePixelBuffer();
+
+  size_t row_size = (size_t)surface->w * 4;
+  size_t size = row_size * (size_t)surface->h;
+  uint8_t* capture = SDL_malloc(size);
+  if (!capture) {
+    return false;
+  }
+
+  if (SDL_MUSTLOCK(surface) && !SDL_LockSurface(surface)) {
+    SDL_free(capture);
+    return false;
+  }
+
+  for (int row = 0; row < surface->h; ++row) {
+    memcpy(capture + (size_t)row * row_size,
+        (const uint8_t*)surface->pixels + (size_t)row * surface->pitch,
+        row_size);
+  }
+
+  if (SDL_MUSTLOCK(surface)) {
+    SDL_UnlockSurface(surface);
+  }
+
+  *pixels = capture;
+  *width = (uint32_t)surface->w;
+  *height = (uint32_t)surface->h;
+  return true;
+}
+
 void emulatorToggleFullScreen(void)
 {
   emulatorScreenFull = !emulatorScreenFull;

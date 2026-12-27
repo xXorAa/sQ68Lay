@@ -41,6 +41,11 @@ Uint8* emulatorScreenSpace(void)
   return NULL;
 }
 
+size_t emulatorMemorySize(void)
+{
+  return qlayMemSize;
+}
+
 int emulatorInitMemory(void)
 {
   int i;
