@@ -16,6 +16,9 @@
 #include "emulator_options.h"
 #include "emulator_screen.h"
 #include "emulator_trace.h"
+#ifdef SQ68LAY_MCP_BRIDGE
+#include "mcp_bridge.h"
+#endif
 
 #if __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -56,12 +59,22 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
     return SDL_APP_FAILURE;
   }
 
+#ifdef SQ68LAY_MCP_BRIDGE
+  mcp_bridge_open();
+#endif
+
   return SDL_APP_CONTINUE;
 }
 
 SDL_AppResult SDL_AppIterate(void* appstate)
 {
   (void)appstate;
+
+#ifdef SQ68LAY_MCP_BRIDGE
+  if (!mcp_bridge_poll()) {
+    return SDL_APP_SUCCESS;
+  }
+#endif
 
   emulatorInteration(appstate);
 
@@ -81,6 +94,10 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result)
 {
   (void)appstate;
   (void)result;
+
+#ifdef SQ68LAY_MCP_BRIDGE
+  mcp_bridge_close();
+#endif
 
   SDL_Quit();
 }

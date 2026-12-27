@@ -29,6 +29,11 @@ uint8_t* emulatorScreenSpace(void)
   return q68ScreenSpace;
 }
 
+size_t emulatorMemorySize(void)
+{
+  return Q68_RAM_SIZE;
+}
+
 int emulatorInitMemory(void)
 {
   q68MemorySpace = calloc(Q68_RAM_SIZE, 1);

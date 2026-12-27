@@ -4,6 +4,7 @@
 #define EMULATOR_SCREEN_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef QLAY_EMU
 #define EMULATOR_FRAMERATE_NORMAL "50"
@@ -16,6 +17,8 @@
 int emulatorInitScreen(int screenMode);
 void emulatorUpdatePixelBuffer(void);
 void emulatorRenderScreen(void);
+bool emulatorCaptureScreen(uint8_t** pixels, uint32_t* width,
+    uint32_t* height);
 void emulatorScreenChangeMode(int qlMode);
 void emulatorToggleFullScreen(void);
 void emulatorSetRefresh(bool fast);
