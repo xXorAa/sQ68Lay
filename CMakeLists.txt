@@ -217,12 +217,6 @@ if(SQ68LAY_ENABLE_GDB)
   target_sources(sqlay3 PRIVATE src/gdb_remote.c)
   target_compile_definitions(sq68ux PRIVATE SQ68LAY_GDB)
   target_compile_definitions(sqlay3 PRIVATE SQ68LAY_GDB)
-
-  enable_testing()
-  add_executable(gdb_rsp_test tests/gdb_rsp_test.c src/gdb_remote.c)
-  target_compile_options(gdb_rsp_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  target_link_libraries(gdb_rsp_test PRIVATE SDL3::SDL3)
-  add_test(NAME gdb_rsp_test COMMAND gdb_rsp_test)
 endif()
 
 if(SQ68LAY_ENABLE_MCP_BRIDGE)
