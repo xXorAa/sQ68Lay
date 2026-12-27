@@ -5,6 +5,7 @@
  */
 
 #include <SDL3/SDL.h>
+#include <string.h>
 
 #include "emulator_files.h"
 #include "emulator_hardware.h"
@@ -44,6 +45,31 @@ Uint8* emulatorScreenSpace(void)
 size_t emulatorMemorySize(void)
 {
   return qlayMemSize;
+}
+
+int emulatorDebugRead(uint32_t address, uint8_t *data, size_t size)
+{
+  uint64_t end = (uint64_t)address + size;
+  bool system_rom = end <= KB(64)
+      && (!QLSDEnabled || end <= 0xfee0);
+  bool ram = address >= KB(128) && end <= qlayRamSize;
+  bool expansion_rom = address >= qlayRomLow && end <= qlayMemSize;
+  if (data == NULL || qlayMemSpace == NULL || end > qlayMemSize
+      || !(system_rom || ram || expansion_rom)) {
+    return 0;
+  }
+  memcpy(data, qlayMemSpace + address, size);
+  return 1;
+}
+
+int emulatorDebugWrite(uint32_t address, const uint8_t *data, size_t size)
+{
+  uint64_t end = (uint64_t)address + size;
+  if (data == NULL || address < KB(128) || end > qlayRamSize) {
+    return 0;
+  }
+  memcpy(qlayMemSpace + address, data, size);
+  return 1;
 }
 
 int emulatorInitMemory(void)

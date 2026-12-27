@@ -168,6 +168,8 @@ struct emuOpts emuOptions[] = {
   { "sysrom", "r", "system rom to load (at 0x0)", EMU_OPT_CHAR, 0, NULL,
       NULL },
 #endif
+  { "gdb-port", "", "GDB remote TCP port (0 disables; localhost only)", EMU_OPT_INT, 0, NULL, NULL },
+  { "gdb-wait", "", "wait for a GDB connection before guest execution", EMU_OPT_INT, 0, NULL, NULL },
   { "sd1", "", "SDHC Image for SD1 slot", EMU_OPT_CHAR, 0, NULL, NULL },
   { "sd2", "", "SDHC Image for SD1 slot", EMU_OPT_CHAR, 0, NULL, NULL },
   { "trace", "", "enable tracing", EMU_OPT_INT, 0, NULL, NULL },

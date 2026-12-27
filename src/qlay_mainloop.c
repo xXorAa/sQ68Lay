@@ -13,6 +13,9 @@
 #include "emulator_memory.h"
 #include "emulator_options.h"
 #include "emulator_screen.h"
+#ifdef SQ68LAY_GDB
+#include "gdb_remote.h"
+#endif
 #include "m68k.h"
 #include "qlay_disk.h"
 #include "qlay_hooks.h"
@@ -69,6 +72,11 @@ bool emulatorInteration(void* state)
   emulator_state_t* emu_state = (emulator_state_t*)state;
 
   while ((emu_state->cyclesNow - emu_state->cyclesThen) < FIFTYHZ_CYCLES) {
+#ifdef SQ68LAY_GDB
+    if (gdb_remote_is_paused()) {
+      return true;
+    }
+#endif
     extraCycles = 0;
     emu_state->cyclesNow += m68k_execute(1) + extraCycles;
 

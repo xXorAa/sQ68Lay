@@ -13,6 +13,9 @@
 #include "emulator_memory.h"
 #include "emulator_options.h"
 #include "emulator_screen.h"
+#ifdef SQ68LAY_GDB
+#include "gdb_remote.h"
+#endif
 #include "m68k.h"
 #include "q68_disk.h"
 #include "q68_hooks.h"
@@ -84,6 +87,11 @@ bool emulatorInteration(void* state)
 {
   emulator_state_t* emu_state = (emulator_state_t*)state;
   bool irq = false;
+#ifdef SQ68LAY_GDB
+  if (gdb_remote_take_resume()) {
+    emu_state->screenThen = SDL_GetPerformanceCounter();
+  }
+#endif
 
   m68k_execute(50000);
   uint64_t now = SDL_GetPerformanceCounter();

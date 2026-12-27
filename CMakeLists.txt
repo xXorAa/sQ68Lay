@@ -5,6 +5,11 @@ project(sq68ux C)
 
 option(SQ68LAY_ENABLE_MCP_BRIDGE
   "Enable the local MCP debug bridge for keyboard and memory access" OFF)
+option(SQ68LAY_ENABLE_GDB "Enable the GDB remote debug server" OFF)
+
+if(SQ68LAY_ENABLE_GDB AND (WIN32 OR EMSCRIPTEN))
+  message(FATAL_ERROR "SQ68LAY_ENABLE_GDB currently requires a native Unix host")
+endif()
 
 check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
 
@@ -206,6 +211,19 @@ set_source_files_properties(Musashi/m68kops.c PROPERTIES COMPILE_FLAGS
 
 install(TARGETS sq68ux DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
 install(TARGETS sqlay3 DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
+
+if(SQ68LAY_ENABLE_GDB)
+  target_sources(sq68ux PRIVATE src/gdb_remote.c)
+  target_sources(sqlay3 PRIVATE src/gdb_remote.c)
+  target_compile_definitions(sq68ux PRIVATE SQ68LAY_GDB)
+  target_compile_definitions(sqlay3 PRIVATE SQ68LAY_GDB)
+
+  enable_testing()
+  add_executable(gdb_rsp_test tests/gdb_rsp_test.c src/gdb_remote.c)
+  target_compile_options(gdb_rsp_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_libraries(gdb_rsp_test PRIVATE SDL3::SDL3)
+  add_test(NAME gdb_rsp_test COMMAND gdb_rsp_test)
+endif()
 
 if(SQ68LAY_ENABLE_MCP_BRIDGE)
   if(WIN32 OR EMSCRIPTEN)
