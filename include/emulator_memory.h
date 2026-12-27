@@ -9,6 +9,8 @@
 uint8_t* emulatorMemorySpace(void);
 uint8_t* emulatorScreenSpace(void);
 size_t emulatorMemorySize(void);
+int emulatorDebugRead(uint32_t address, uint8_t *data, size_t size);
+int emulatorDebugWrite(uint32_t address, const uint8_t *data, size_t size);
 int emulatorInitMemory(void);
 extern bool romProtect;
 

@@ -19,6 +19,9 @@
 #ifdef SQ68LAY_MCP_BRIDGE
 #include "mcp_bridge.h"
 #endif
+#ifdef SQ68LAY_GDB
+#include "gdb_remote.h"
+#endif
 
 #if __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -62,6 +65,13 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
 #ifdef SQ68LAY_MCP_BRIDGE
   mcp_bridge_open();
 #endif
+#ifdef SQ68LAY_GDB
+  if (gdb_remote_open(emulatorOptionInt("gdb-port"),
+          emulatorOptionInt("gdb-wait")) != 0) {
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not open GDB port");
+    return SDL_APP_FAILURE;
+  }
+#endif
 
   return SDL_APP_CONTINUE;
 }
@@ -70,9 +80,19 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 {
   (void)appstate;
 
+#ifdef SQ68LAY_GDB
+  gdb_remote_poll();
+#endif
+
 #ifdef SQ68LAY_MCP_BRIDGE
   if (!mcp_bridge_poll()) {
     return SDL_APP_SUCCESS;
+  }
+#endif
+
+#ifdef SQ68LAY_GDB
+  if (gdb_remote_is_paused()) {
+    return SDL_APP_CONTINUE;
   }
 #endif
 
@@ -97,6 +117,9 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result)
 
 #ifdef SQ68LAY_MCP_BRIDGE
   mcp_bridge_close();
+#endif
+#ifdef SQ68LAY_GDB
+  gdb_remote_close();
 #endif
 
   SDL_Quit();

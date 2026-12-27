@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "emulator_hardware.h"
 #include "emulator_mainloop.h"
@@ -39,6 +40,47 @@ int emulatorInitMemory(void)
   q68MemorySpace = calloc(Q68_RAM_SIZE, 1);
   q68ScreenSpace = calloc(Q68_SCREEN_SIZE, 1);
 
+  return 0;
+}
+
+int emulatorDebugRead(uint32_t address, uint8_t *data, size_t size)
+{
+  uint64_t end = (uint64_t)address + size;
+  if (data == NULL || end > UINT32_MAX + UINT64_C(1)) {
+    return 0;
+  }
+  if (address >= Q68_SCREEN && end <= (uint64_t)Q68_SCREEN + Q68_SCREEN_SIZE) {
+    memcpy(data, q68ScreenSpace + (address - Q68_SCREEN), size);
+    return 1;
+  }
+  if (end <= Q68_RAM_SIZE
+      && !(address < QL_INTERNAL_IO + QL_INTERNAL_IO_SIZE && end > QL_INTERNAL_IO)
+      && !(address < QL_EXTERNAL_IO + QL_EXTERNAL_IO_SIZE && end > QL_EXTERNAL_IO)) {
+    memcpy(data, q68MemorySpace + address, size);
+    return 1;
+  }
+  return 0;
+}
+
+int emulatorDebugWrite(uint32_t address, const uint8_t *data, size_t size)
+{
+  uint64_t end = (uint64_t)address + size;
+  if (data == NULL || end > UINT32_MAX + UINT64_C(1)) {
+    return 0;
+  }
+  if (address >= Q68_SCREEN && end <= (uint64_t)Q68_SCREEN + Q68_SCREEN_SIZE) {
+    memcpy(q68ScreenSpace + (address - Q68_SCREEN), data, size);
+    return 1;
+  }
+  if (romProtect && address < Q68_ROM_SIZE) {
+    return 0;
+  }
+  if (end <= Q68_RAM_SIZE
+      && !(address < QL_INTERNAL_IO + QL_INTERNAL_IO_SIZE && end > QL_INTERNAL_IO)
+      && !(address < QL_EXTERNAL_IO + QL_EXTERNAL_IO_SIZE && end > QL_EXTERNAL_IO)) {
+    memcpy(q68MemorySpace + address, data, size);
+    return 1;
+  }
   return 0;
 }
 
