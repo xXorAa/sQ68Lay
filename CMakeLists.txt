@@ -7,8 +7,8 @@ option(SQ68LAY_ENABLE_MCP_BRIDGE
   "Enable the local MCP debug bridge for keyboard and memory access" OFF)
 option(SQ68LAY_ENABLE_GDB "Enable the GDB remote debug server" OFF)
 option(SQ68LAY_ENABLE_SLIRP "Enable sq68ux CP2200 Ethernet with libslirp" OFF)
-if(SQ68LAY_ENABLE_SLIRP AND (WIN32 OR EMSCRIPTEN))
-  message(FATAL_ERROR "SQ68LAY_ENABLE_SLIRP currently requires a native Unix host")
+if(SQ68LAY_ENABLE_SLIRP AND EMSCRIPTEN)
+  message(FATAL_ERROR "SQ68LAY_ENABLE_SLIRP requires a native Unix or Windows host")
 endif()
 
 if(SQ68LAY_ENABLE_GDB AND (WIN32 OR EMSCRIPTEN))
@@ -41,7 +41,8 @@ add_custom_target(
   ${CMAKE_COMMAND} -D GIT_EXECUTABLE=${GIT_EXECUTABLE} -D
   INPUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/version.c.in -D
   OUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/version.c -P
-  ${CMAKE_CURRENT_SOURCE_DIR}/generate_version.cmake)
+  ${CMAKE_CURRENT_SOURCE_DIR}/generate_version.cmake
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/version.c
   PROPERTIES GENERATED TRUE)
 
@@ -100,6 +101,9 @@ if(SQ68LAY_ENABLE_SLIRP)
   target_sources(sq68ux PRIVATE src/cp2200.c src/net_slirp.c src/q68_net.c)
   target_compile_definitions(sq68ux PRIVATE SQ68LAY_SLIRP)
   target_link_libraries(sq68ux PRIVATE PkgConfig::SLIRP)
+  if(WIN32)
+    target_link_libraries(sq68ux PRIVATE ws2_32)
+  endif()
 endif()
 
 set_property(TARGET sq68ux PROPERTY C_STANDARD 17)
@@ -220,6 +224,14 @@ set_source_files_properties(args/src/args.c Musashi/m68kcpu.c
   PROPERTIES COMPILE_FLAGS -Wno-pedantic)
 set_source_files_properties(Musashi/m68kops.c PROPERTIES COMPILE_FLAGS
   -Wno-unused-variable)
+
+# Clang 23 added this diagnostic for existing write-only bookkeeping.
+if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND
+   CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 23)
+  set_property(SOURCE Musashi/m68kcpu.c Musashi/m68kdasm.c
+    src/q68_hardware.c src/qlay_io.c APPEND PROPERTY
+    COMPILE_OPTIONS -Wno-unused-but-set-global)
+endif()
 
 install(TARGETS sq68ux DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
 install(TARGETS sqlay3 DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)

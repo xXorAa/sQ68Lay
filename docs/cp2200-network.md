@@ -1,6 +1,6 @@
 # CP2200 Ethernet / libslirp milestone
 
-Native Unix `sq68ux` can optionally emulate the Q68 CP2200 Ethernet controller.
+Native Unix and Windows `sq68ux` can optionally emulate the Q68 CP2200 Ethernet controller.
 `sqlay3` is unchanged. The default build has no libslirp dependency.
 
 ```sh
@@ -26,6 +26,86 @@ MAC addresses must be exactly six colon-separated hexadecimal octets, nonzero
 and unicast. The default is locally administered; use distinct MACs for separate
 instances. The configured address is stable across resets and appears at flash
 locations 0x1ffa–0x1fff; the rest of the 8 KiB flash reads as erased (0xff).
+
+## Windows cross-build (quasi-msys2 CLANG64)
+
+Use a CLANG64 quasi-msys2 installation with native Linux Clang/LLD of the same
+**major** version as its MSYS2 Clang package; native MinGW GCC is not compatible
+with CLANG64. Tested with native Clang/LLD 23.1.7, MSYS2 Clang 23.1.8, SDL3 3.4.22
+and libslirp 4.9.9. Install the compiler package as well as the libraries: its
+headers, CRT and compiler-rt are required even though compilation runs natively.
+Do not mix Linux pkg-config results into this build.
+
+```bash
+QUASI=/path/to/quasi-msys2-w64
+REPO=/path/to/sQ68Lay
+make -C "$QUASI" install mingw-w64-clang-x86_64-clang \
+  mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-libslirp
+
+# Source once in a fresh bash session for the complete configure/build sequence.
+source "$QUASI/env/all.src"
+cmake -S "$REPO" -B "$REPO/build-win-net" -G Ninja \
+  -DSQ68LAY_ENABLE_SLIRP=ON \
+  -DSQ68LAY_ENABLE_GDB=OFF -DSQ68LAY_ENABLE_MCP_BRIDGE=OFF
+cmake --build "$REPO/build-win-net" -j
+# Set SQ68LAY_ENABLE_SLIRP=OFF in a separate build directory for a non-network build.
+```
+
+`env/all.src` supplies the compiler wrappers, CMake toolchain and Windows
+pkg-config paths. Its optional binfmt registration is not needed when invoking
+Wine explicitly. GDB and MCP remain Unix-only; Emscripten networking remains
+unsupported. Both `sq68ux.exe` and `sqlay3.exe` build; only network-enabled
+`sq68ux.exe` has `--net`/`--mac` options or imports libslirp.
+
+The Windows backend uses pointer-sized `SOCKET` fields, `WSAPoll` with timeout
+zero (skipped for an empty socket set), and the monotonic `GetTickCount64` clock
+converted to nanoseconds. Each opened backend owns one Winsock startup reference,
+released after libslirp cleanup or on initialization failure. No worker is added.
+Unix continues to use `poll` and `clock_gettime(CLOCK_MONOTONIC)`.
+Windows maps ordinary input to `POLLRDNORM` and urgent input to `POLLRDBAND`;
+Microsoft's Winsock provider rejects `POLLPRI`, and Windows `POLLIN` combines
+ordinary and urgent readiness, unlike Unix. Output/error/hangup mappings are
+unchanged.
+
+### Windows runtime libraries and local smoke checks
+
+This build links SDL3 statically, but is **not** a self-contained executable.
+PE import inspection of the tested CLANG64 packages found these non-system DLLs
+for network-enabled `sq68ux.exe` (including transitive dependencies):
+
+* `libslirp-0.dll`
+* `libglib-2.0-0.dll`
+* `libintl-8.dll`
+* `libpcre2-8-0.dll`
+* `libiconv-2.dll` (also needed by the non-network executables via static SDL3)
+
+Place matching CLANG64 DLLs alongside the executable or on Windows `PATH`.
+Recheck the recursive imports when updating packages; dependency sets can change.
+Normal Windows system/UCRT DLLs are required too. Do not bundle ROMs, disks or
+user-supplied drivers with build artifacts.
+
+For Wine, use an isolated scratch working directory and prefix, an empty INI,
+and an explicit local ROM path; do not run the repository INI against real disks.
+For example, from the quasi-msys2 shell, with absolute `BUILD`, `ROM` and `SCRATCH`
+paths set (`SCRATCH` should contain an empty `empty.ini`):
+
+```bash
+cd "$SCRATCH"
+WINEPREFIX="$SCRATCH/wine" WINEPATH="$MSYSTEM_PREFIX/bin" \
+  SDL_RENDER_DRIVER=software SDL_AUDIO_DRIVER=dummy \
+  /usr/bin/wine "$BUILD/sq68ux.exe" --net slirp \
+    --config empty.ini --sysrom "$(WINEPREFIX="$SCRATCH/wine" /usr/bin/winepath -w "$ROM")"
+```
+
+Local validation executed real Windows libslirp gateway ARP through the backend
+and through CP2200 TX/RX under Wine, checked deferred/bounded delivery, 64-bit
+socket preservation, zero-timeout polling/empty sets, monotonic time and balanced
+backend-owned Winsock references (including injected startup/slirp-new failures).
+The production Windows SDL executable started with `--net slirp` and a local
+ROM, showed a window, and exited successfully through a window-close event with
+no disk attached. These are backend and startup checks, **not** Windows guest
+DHCP/DNS/TCP validation or a test on a physical Windows installation. Existing
+full guest-network results below refer to the Unix build.
 
 ## Implemented contract
 

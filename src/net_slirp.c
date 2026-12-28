@@ -1,12 +1,25 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "net_slirp.h"
-#include <poll.h>
 #include <slirp/libslirp.h>
+#ifndef _WIN32
+#include <poll.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#ifdef _WIN32
+/* POLLIN includes out-of-band data on Windows; POLLPRI is unsupported. */
+#define NET_POLL_IN POLLRDNORM
+#define NET_POLL_PRI POLLRDBAND
+#else
+#define NET_POLL_IN POLLIN
+#define NET_POLL_PRI POLLPRI
+#endif
 
 /* All entry points and callbacks run on the SDL main thread. No host waits. */
 struct net_slirp {
@@ -14,7 +27,11 @@ struct net_slirp {
   SlirpCb callbacks;
   net_receive_fn receive;
   void* opaque;
+#ifdef _WIN32
+  WSAPOLLFD fds[256]; /* SOCKET is pointer-sized, not an int on Win64. */
+#else
   struct pollfd fds[256];
+#endif
   unsigned nfds, first, count;
   struct {
     size_t len;
@@ -24,9 +41,14 @@ struct net_slirp {
 static int64_t clock_ns(void* opaque)
 {
   (void)opaque;
+#ifdef _WIN32
+  /* Millisecond precision is sufficient for libslirp's protocol timers. */
+  return (int64_t)GetTickCount64() * 1000000;
+#else
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+#endif
 }
 static slirp_ssize_t send_packet(const void* buf, size_t len, void* opaque)
 {
@@ -78,12 +100,14 @@ static int add_poll(slirp_os_socket fd, int events, void* opaque)
   unsigned i = s->nfds++;
   short e = 0;
   if (events & SLIRP_POLL_IN)
-    e |= POLLIN;
+    e |= NET_POLL_IN;
   if (events & SLIRP_POLL_OUT)
     e |= POLLOUT;
   if (events & SLIRP_POLL_PRI)
-    e |= POLLPRI;
-  s->fds[i] = (struct pollfd) { .fd = fd, .events = e, .revents = 0 };
+    e |= NET_POLL_PRI;
+  s->fds[i].fd = fd;
+  s->fds[i].events = e;
+  s->fds[i].revents = 0;
   return (int)i;
 }
 static int revents(int idx, void* opaque)
@@ -93,11 +117,11 @@ static int revents(int idx, void* opaque)
     return 0;
   short e = s->fds[idx].revents;
   int r = 0;
-  if (e & POLLIN)
+  if (e & NET_POLL_IN)
     r |= SLIRP_POLL_IN;
   if (e & POLLOUT)
     r |= SLIRP_POLL_OUT;
-  if (e & POLLPRI)
+  if (e & NET_POLL_PRI)
     r |= SLIRP_POLL_PRI;
   if (e & (POLLERR | POLLNVAL))
     r |= SLIRP_POLL_ERR;
@@ -110,6 +134,13 @@ net_slirp_t* net_slirp_open(net_receive_fn receive, void* opaque)
   net_slirp_t* s = calloc(1, sizeof *s);
   if (!s)
     return NULL;
+#ifdef _WIN32
+  WSADATA data;
+  if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+    free(s);
+    return NULL;
+  }
+#endif
   s->receive = receive;
   s->opaque = opaque;
   s->callbacks = (SlirpCb) { .send_packet = send_packet, .guest_error = guest_error, .clock_get_ns = clock_ns, .timer_new = timer_new, .timer_free = timer_free, .timer_mod = timer_mod, .register_poll_socket = socket_notify, .unregister_poll_socket = socket_notify, .notify = notify };
@@ -121,6 +152,9 @@ net_slirp_t* net_slirp_open(net_receive_fn receive, void* opaque)
   inet_pton(AF_INET, "10.0.2.3", &cfg.vnameserver);
   s->slirp = slirp_new(&cfg, &s->callbacks, s);
   if (!s->slirp) {
+#ifdef _WIN32
+    WSACleanup();
+#endif
     free(s);
     return NULL;
   }
@@ -138,7 +172,12 @@ void net_slirp_poll(net_slirp_t* s, bool deliver)
   s->nfds = 0;
   uint32_t timeout = 0;
   slirp_pollfds_fill_socket(s->slirp, &timeout, add_poll, s);
+#ifdef _WIN32
+  /* WSAPoll rejects an empty set; it is a successful no-op for us. */
+  int r = s->nfds ? WSAPoll(s->fds, s->nfds, 0) : 0;
+#else
   int r = poll(s->fds, s->nfds, 0);
+#endif
   slirp_pollfds_poll(s->slirp, r < 0, revents, s);
   if (deliver) {
     /* Snapshot bounds callback work even if later implementations enqueue. */
@@ -156,6 +195,9 @@ void net_slirp_close(net_slirp_t* s)
 {
   if (s) {
     slirp_cleanup(s->slirp);
+#ifdef _WIN32
+    WSACleanup();
+#endif
     free(s);
   }
 }
