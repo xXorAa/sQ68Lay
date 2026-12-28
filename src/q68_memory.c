@@ -15,6 +15,9 @@
 #include "emulator_memory.h"
 #include "emulator_options.h"
 #include "m68k.h"
+#ifdef SQ68LAY_SLIRP
+#include "q68_net.h"
+#endif
 
 static uint8_t* q68MemorySpace = NULL;
 static uint8_t* q68ScreenSpace = NULL;
@@ -250,6 +253,14 @@ void m68k_write_memory_16(unsigned int address, unsigned int value)
 
 void m68k_write_memory_32(unsigned int address, unsigned int value)
 {
+#ifdef SQ68LAY_SLIRP
+  /* Each bus byte has its own address; unused NIC lanes must not rewrite lane 0. */
+  if (q68_net_address(address)) {
+    for (unsigned i = 0; i < 4; i++)
+      m68k_write_memory_8(address + i, (value >> (24 - 8 * i)) & 0xff);
+    return;
+  }
+#endif
   if (romProtect && (address <= Q68_ROM_SIZE)) {
     return;
   }

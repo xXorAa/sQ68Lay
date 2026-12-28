@@ -14,6 +14,9 @@
 #include "emulator_mainloop.h"
 #include "emulator_memory.h"
 #include "emulator_options.h"
+#ifdef SQ68LAY_SLIRP
+#include "q68_net.h"
+#endif
 #include "emulator_screen.h"
 #include "emulator_trace.h"
 #ifdef SQ68LAY_MCP_BRIDGE
@@ -90,6 +93,14 @@ SDL_AppResult SDL_AppIterate(void* appstate)
   }
 #endif
 
+#ifdef SQ68LAY_SLIRP
+  bool net_paused = false;
+#ifdef SQ68LAY_GDB
+  net_paused = gdb_remote_is_paused();
+#endif
+  q68_net_service(net_paused);
+#endif
+
 #ifdef SQ68LAY_GDB
   if (gdb_remote_is_paused()) {
     return SDL_APP_CONTINUE;
@@ -122,5 +133,8 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result)
   gdb_remote_close();
 #endif
 
+#ifdef SQ68LAY_SLIRP
+  q68_net_close();
+#endif
   SDL_Quit();
 }

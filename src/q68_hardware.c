@@ -17,6 +17,9 @@
 #include "q68_sound.h"
 #include "spi_sdcard.h"
 #include "utarray.h"
+#ifdef SQ68LAY_SLIRP
+#include "q68_net.h"
+#endif
 
 // ghost irq registers
 uint8_t EMU_PC_INTR = 0;
@@ -82,6 +85,9 @@ static Uint32 q68_update_hires(void)
 
 uint8_t qlHardwareRead8(unsigned int addr)
 {
+#ifdef SQ68LAY_SLIRP
+  if (q68_net_address(addr)) return q68_net_read(addr);
+#endif
   switch (addr) {
   case PC_CLOCK:
     return q68_update_time() >> 24;
@@ -150,6 +156,9 @@ uint8_t qlHardwareRead8(unsigned int addr)
 
 void qlHardwareWrite8(unsigned int addr, uint8_t val)
 {
+#ifdef SQ68LAY_SLIRP
+  if (q68_net_address(addr)) { q68_net_write(addr, val); return; }
+#endif
   switch (addr) {
   case PC_INTR:
     EMU_PC_INTR &= ~val;
