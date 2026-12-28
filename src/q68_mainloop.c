@@ -12,6 +12,9 @@
 #include "emulator_keyboard.h"
 #include "emulator_memory.h"
 #include "emulator_options.h"
+#ifdef SQ68LAY_SLIRP
+#include "q68_net.h"
+#endif
 #include "emulator_screen.h"
 #ifdef SQ68LAY_GDB
 #include "gdb_remote.h"
@@ -40,6 +43,12 @@ void* emulatorInitEmulation(void)
 
   uint32_t initPc = 0;
 
+#ifdef SQ68LAY_SLIRP
+  if (q68_net_open(emulatorOptionString("net"), emulatorOptionString("mac")) != 0) {
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Invalid net/mac option or libslirp initialization failed");
+    return NULL;
+  }
+#endif
   q68InitHardware();
   q68InitSound();
   q68InitKeyb();
@@ -93,7 +102,13 @@ bool emulatorInteration(void* state)
   }
 #endif
 
+#ifdef SQ68LAY_SLIRP
+  int cycles = m68k_execute(50000);
+  /* Q68 hardware clock: 40 MHz. Progress only while guest CPU runs. */
+  q68_net_advance((uint64_t)cycles * 25);
+#else
   m68k_execute(50000);
+#endif
   uint64_t now = SDL_GetPerformanceCounter();
 
   if ((now - emu_state->screenThen) > emu_state->screenTick) {

@@ -6,6 +6,10 @@ project(sq68ux C)
 option(SQ68LAY_ENABLE_MCP_BRIDGE
   "Enable the local MCP debug bridge for keyboard and memory access" OFF)
 option(SQ68LAY_ENABLE_GDB "Enable the GDB remote debug server" OFF)
+option(SQ68LAY_ENABLE_SLIRP "Enable sq68ux CP2200 Ethernet with libslirp" OFF)
+if(SQ68LAY_ENABLE_SLIRP AND (WIN32 OR EMSCRIPTEN))
+  message(FATAL_ERROR "SQ68LAY_ENABLE_SLIRP currently requires a native Unix host")
+endif()
 
 if(SQ68LAY_ENABLE_GDB AND (WIN32 OR EMSCRIPTEN))
   message(FATAL_ERROR "SQ68LAY_ENABLE_GDB currently requires a native Unix host")
@@ -89,6 +93,14 @@ add_executable(
   ${CMAKE_CURRENT_BINARY_DIR}/version.c)
 
 add_dependencies(sq68ux SubmarineGitVersion Musashi)
+
+if(SQ68LAY_ENABLE_SLIRP)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SLIRP REQUIRED IMPORTED_TARGET slirp>=4.9.0)
+  target_sources(sq68ux PRIVATE src/cp2200.c src/net_slirp.c src/q68_net.c)
+  target_compile_definitions(sq68ux PRIVATE SQ68LAY_SLIRP)
+  target_link_libraries(sq68ux PRIVATE PkgConfig::SLIRP)
+endif()
 
 set_property(TARGET sq68ux PROPERTY C_STANDARD 17)
 

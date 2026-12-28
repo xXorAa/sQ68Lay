@@ -161,6 +161,10 @@ struct emuOpts emuOptions[] = {
 #endif // QLAY_EMU
 
 #ifdef Q68_EMU
+#ifdef SQ68LAY_SLIRP
+  { "net", "", "Ethernet backend: none or slirp (outbound NAT)", EMU_OPT_CHAR, 0, "none", NULL },
+  { "mac", "", "CP2200 MAC address (unicast xx:xx:xx:xx:xx:xx)", EMU_OPT_CHAR, 0, "02:51:68:00:00:01", NULL },
+#endif
   { "smsqe", "", "smsqe image to load (at 0x32000)", EMU_OPT_CHAR, 0,
       NULL, NULL },
   { "sssvol", "", "volume of SSS sound in range 0-10", EMU_OPT_INT, 3,
