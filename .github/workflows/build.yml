@@ -250,13 +250,16 @@ jobs:
     if: ${{ github.event.inputs.job_enabled_windows != 'false' }}
     name: Build Windows on ${{ matrix.env }} ${{ matrix.sys }}
     runs-on: windows-latest
+    # Override Musashi's hardcoded gcc in nested make invocations.
+    # CLANG64 supplies clang, not gcc.
+    env:
+      RELEASE_TAG: ${{needs.get_release_definitions.outputs.RELEASE_TAG}}
+      MAKEFLAGS: CC=clang
     defaults:
       run:
         shell: msys2 {0}
     needs:
       - get_release_definitions
-    env:
-      RELEASE_TAG: ${{needs.get_release_definitions.outputs.RELEASE_TAG}}
     continue-on-error: false
     strategy:
       matrix:
