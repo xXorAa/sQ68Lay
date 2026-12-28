@@ -5,14 +5,20 @@ project(sq68ux C)
 
 option(SQ68LAY_ENABLE_MCP_BRIDGE
   "Enable the local MCP debug bridge for keyboard and memory access" OFF)
-option(SQ68LAY_ENABLE_GDB "Enable the GDB remote debug server" OFF)
-option(SQ68LAY_ENABLE_SLIRP "Enable sq68ux CP2200 Ethernet with libslirp" OFF)
+# Native supported hosts build the optional facilities in, but runtime defaults
+# remain --gdb-port 0 and --net none. Cache/user values always take precedence.
+set(SQ68LAY_NATIVE_FEATURE_DEFAULT OFF)
+if(NOT EMSCRIPTEN AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")
+  set(SQ68LAY_NATIVE_FEATURE_DEFAULT ON)
+endif()
+option(SQ68LAY_ENABLE_GDB "Enable the GDB remote debug server" ${SQ68LAY_NATIVE_FEATURE_DEFAULT})
+option(SQ68LAY_ENABLE_SLIRP "Enable sq68ux CP2200 Ethernet with libslirp" ${SQ68LAY_NATIVE_FEATURE_DEFAULT})
 if(SQ68LAY_ENABLE_SLIRP AND EMSCRIPTEN)
   message(FATAL_ERROR "SQ68LAY_ENABLE_SLIRP requires a native Unix or Windows host")
 endif()
 
-if(SQ68LAY_ENABLE_GDB AND (WIN32 OR EMSCRIPTEN))
-  message(FATAL_ERROR "SQ68LAY_ENABLE_GDB currently requires a native Unix host")
+if(SQ68LAY_ENABLE_GDB AND EMSCRIPTEN)
+  message(FATAL_ERROR "SQ68LAY_ENABLE_GDB requires a native Unix or Windows host")
 endif()
 
 check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
@@ -241,6 +247,10 @@ if(SQ68LAY_ENABLE_GDB)
   target_sources(sqlay3 PRIVATE src/gdb_remote.c)
   target_compile_definitions(sq68ux PRIVATE SQ68LAY_GDB)
   target_compile_definitions(sqlay3 PRIVATE SQ68LAY_GDB)
+  if(WIN32)
+    target_link_libraries(sq68ux PRIVATE ws2_32)
+    target_link_libraries(sqlay3 PRIVATE ws2_32)
+  endif()
 endif()
 
 if(SQ68LAY_ENABLE_MCP_BRIDGE)

@@ -7,7 +7,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+typedef SOCKET gdb_socket;
+#define GDB_INVALID_SOCKET INVALID_SOCKET
+#define gdb_socket_close closesocket
+static bool winsock_started;
+#else
+typedef int gdb_socket;
+#define GDB_INVALID_SOCKET (-1)
+#define gdb_socket_close close
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -18,7 +28,7 @@
 
 #define RSP_MAX 4096
 #define BP_MAX 128
-static int listen_fd = -1, client_fd = -1;
+static gdb_socket listen_fd = GDB_INVALID_SOCKET, client_fd = GDB_INVALID_SOCKET;
 static bool no_ack, paused = true, stop_pending, detach_requested, resume_pending;
 static int step_state;
 static unsigned int breakpoints[BP_MAX];
@@ -32,7 +42,7 @@ static size_t pending_used, pending_pos;
 static unsigned rx_sum;
 static int rx_state;
 static int rx_hi;
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__)
 static char tx_buffer[RSP_MAX + 32];
 static size_t tx_used;
 #endif
@@ -67,7 +77,7 @@ int gdb_rsp_dispatch(const char *q,char *r,size_t n){
  if(q[0]=='p'){char *e;unsigned long i=strtoul(q+1,&e,16);if(*e||i>=18||n<9)return -1;put32(r,regget((unsigned)i));r[8]=0;return 0;}
  if(q[0]=='P'){const char *eq=strchr(q,'=');if(!eq)return -1;char tmp[24];size_t z=(size_t)(eq-q-1);if(z>=sizeof(tmp))return -1;memcpy(tmp,q+1,z);tmp[z]=0;char *e;unsigned long i=strtoul(tmp,&e,16);if(e==tmp||*e||i>=18||strlen(eq+1)!=8)return -1;for(int k=0;k<8;k++)if(unhex(eq[1+k])<0)return -1;regset((unsigned)i,getbe(eq+1));snprintf(r,n,"OK");return 0;}
  if(!strncmp(q,"m",1)||!strncmp(q,"M",1)){char *end;uint32_t a=(uint32_t)strtoul(q+1,&end,16);if(*end!=',')return -1;uint32_t len=(uint32_t)strtoul(end+1,&end,16);if(len>1024||n<len*2+1)return -1;uint8_t mem[1024];if(q[0]=='m'){if(!emulatorDebugRead(a,mem,len))return -1;encbytes(r,mem,len);r[len*2]=0;}else{if(*end!=':'||strlen(end+1)!=len*2||!decbytes(end+1,mem,len)||!emulatorDebugWrite(a,mem,len))return -1;snprintf(r,n,"OK");}return 0;}
- if(q[0]=='Z'||q[0]=='z'){const char *comma=strchr(q,',');if(!comma)return -1;char *end;uint32_t a=(uint32_t)strtoul(comma+1,&end,16);if(q[1]!='0'&&q[1]!='1'){snprintf(r,n,"E22");return 0;}size_t i;for(i=0;i<bp_count&&breakpoints[i]!=a;i++);if(q[0]=='Z'){if(i==bp_count&&bp_count<BP_MAX)breakpoints[bp_count++]=a;else if(i==bp_count){snprintf(r,n,"E22");return 0;}}else if(i<bp_count){breakpoints[i]=breakpoints[--bp_count];}snprintf(r,n,"OK");return 0;}
+ if(q[0]=='Z'||q[0]=='z'){const char *comma=strchr(q,',');if(!comma)return -1;char *end;uint32_t a=(uint32_t)strtoul(comma+1,&end,16);if(q[1]!='0'&&q[1]!='1'){snprintf(r,n,"E22");return 0;}size_t i;for(i=0;i<bp_count&&breakpoints[i]!=a;i++){}if(q[0]=='Z'){if(i==bp_count&&bp_count<BP_MAX)breakpoints[bp_count++]=a;else if(i==bp_count){snprintf(r,n,"E22");return 0;}}else if(i<bp_count){breakpoints[i]=breakpoints[--bp_count];}snprintf(r,n,"OK");return 0;}
  if(q[0]=='c'||q[0]=='s'||!strncmp(q,"vCont;",6)){step_state=(q[0]=='s'||strstr(q,";s"))?1:0;skip_pc=m68k_get_reg(NULL,M68K_REG_PC);skip_current_once=true;paused=false;resume_pending=true;stop_pending=false;r[0]=0;return 0;}
  if(q[0]=='D'){paused=false;resume_pending=true;bp_count=0;detach_requested=true;snprintf(r,n,"OK");return 0;}
  if(q[0]=='H'||q[0]=='!'){snprintf(r,n,"OK");return 0;}
@@ -77,7 +87,33 @@ int gdb_rsp_dispatch(const char *q,char *r,size_t n){
  if(q[0]=='q'||q[0]=='Q'||q[0]=='v'){r[0]=0;return 0;}snprintf(r,n,"E01");return 0;
 }
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__)
+/* Keep transport differences out of the RSP parser. */
+static bool socket_retry(void)
+{
+#ifdef _WIN32
+  int error = WSAGetLastError();
+  return error == WSAEWOULDBLOCK || error == WSAEINTR;
+#else
+  return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+#endif
+}
+
+static int prepare_socket(gdb_socket fd)
+{
+#ifdef _WIN32
+  u_long nonblocking = 1;
+  return ioctlsocket(fd, FIONBIO, &nonblocking);
+#else
+#ifdef SO_NOSIGPIPE
+  int one = 1;
+  if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) < 0) return -1;
+#endif
+  int flags = fcntl(fd, F_GETFL);
+  return flags < 0 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+#endif
+}
+
 static int queue_data(const char *data, size_t size)
 {
   if (size > sizeof(tx_buffer) - tx_used) return 0;
@@ -88,8 +124,8 @@ static int queue_data(const char *data, size_t size)
 
 static void drop_client(void)
 {
-  if (client_fd >= 0) close(client_fd);
-  client_fd = -1;
+  if (client_fd != GDB_INVALID_SOCKET) gdb_socket_close(client_fd);
+  client_fd = GDB_INVALID_SOCKET;
   tx_used = 0;
   pending_used = pending_pos = 0;
   detach_requested = false;
@@ -101,9 +137,14 @@ static void drop_client(void)
 
 static void flush_tx(void)
 {
-  while (tx_used > 0 && client_fd >= 0) {
-    ssize_t sent = send(client_fd, tx_buffer, tx_used, MSG_NOSIGNAL);
-    if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
+  while (tx_used > 0 && client_fd != GDB_INVALID_SOCKET) {
+    int flags = 0;
+#ifdef MSG_NOSIGNAL
+    flags = MSG_NOSIGNAL;
+#endif
+    /* Buffers are bounded well below INT_MAX (Winsock takes int lengths). */
+    int sent = (int)send(client_fd, tx_buffer, (int)tx_used, flags);
+    if (sent < 0 && socket_retry()) return;
     if (sent <= 0) {
       drop_client();
       return;
@@ -126,21 +167,27 @@ static int send_packet(const char *payload)
 #endif
 int gdb_remote_open(int port, int wait)
 {
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__)
   if (port <= 0) {
     return 0;
   }
   if (port > 65535) {
     return -1;
   }
+  gdb_remote_close();
+#ifdef _WIN32
+  WSADATA data;
+  if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return -1;
+  winsock_started = true;
+#endif
   listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-  if (listen_fd < 0) {
+  if (listen_fd == GDB_INVALID_SOCKET) {
+    gdb_remote_close();
     return -1;
   }
   int one = 1;
-  if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) < 0) {
-    close(listen_fd);
-    listen_fd = -1;
+  if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one)) < 0) {
+    gdb_remote_close();
     return -1;
   }
   struct sockaddr_in address = { 0 };
@@ -149,14 +196,11 @@ int gdb_remote_open(int port, int wait)
   address.sin_port = htons((uint16_t)port);
   if (bind(listen_fd, (struct sockaddr *)&address, sizeof(address)) < 0
       || listen(listen_fd, 1) < 0) {
-    close(listen_fd);
-    listen_fd = -1;
+    gdb_remote_close();
     return -1;
   }
-  int flags = fcntl(listen_fd, F_GETFL);
-  if (flags < 0 || fcntl(listen_fd, F_SETFL, flags | O_NONBLOCK) < 0) {
-    close(listen_fd);
-    listen_fd = -1;
+  if (prepare_socket(listen_fd) < 0) {
+    gdb_remote_close();
     return -1;
   }
   paused = wait != 0;
@@ -170,36 +214,39 @@ int gdb_remote_open(int port, int wait)
 }
 void gdb_remote_poll(void)
 {
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-  if (listen_fd < 0) {
+#if !defined(__EMSCRIPTEN__)
+  if (listen_fd == GDB_INVALID_SOCKET) {
     return;
   }
-  if (client_fd < 0) {
+  if (client_fd == GDB_INVALID_SOCKET) {
     client_fd = accept(listen_fd, NULL, NULL);
-    if (client_fd >= 0) {
-      fcntl(client_fd, F_SETFL, fcntl(client_fd, F_GETFL) | O_NONBLOCK);
+    if (client_fd != GDB_INVALID_SOCKET) {
+      if (prepare_socket(client_fd) < 0) {
+        drop_client();
+        return;
+      }
       tx_used = 0;
       no_ack = false;
       input_used = 0;
       pending_used = pending_pos = 0;
       rx_state = 0;
       paused = true;
-    } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+    } else if (!socket_retry()) {
       return;
     }
   }
   flush_tx();
-  if (client_fd >= 0 && tx_used == 0) {
+  if (client_fd != GDB_INVALID_SOCKET && tx_used == 0) {
     if (pending_pos == pending_used) {
       pending_used = pending_pos = 0;
-      ssize_t received = recv(client_fd, rx_pending, sizeof(rx_pending), 0);
-      if (received == 0 || (received < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+      int received = (int)recv(client_fd, rx_pending, (int)sizeof(rx_pending), 0);
+      if (received == 0 || (received < 0 && !socket_retry())) {
         drop_client();
       } else if (received > 0) {
         pending_used = (size_t)received;
       }
     }
-    while (client_fd >= 0 && pending_pos < pending_used) {
+    while (client_fd != GDB_INVALID_SOCKET && pending_pos < pending_used) {
         unsigned char c = (unsigned char)rx_pending[pending_pos++];
         if (c == 3) {
           paused = true;
@@ -254,16 +301,16 @@ void gdb_remote_poll(void)
         break; /* Flush one reply before parsing another request. */
     }
   }
-  if (stop_pending && client_fd >= 0 && tx_used == 0) {
+  if (stop_pending && client_fd != GDB_INVALID_SOCKET && tx_used == 0) {
     char reply[RSP_MAX];
     stop_reply(reply, sizeof(reply));
     (void)send_packet(reply);
     stop_pending = false;
   }
   flush_tx();
-  if (detach_requested && client_fd >= 0 && tx_used == 0) {
-    close(client_fd);
-    client_fd = -1;
+  if (detach_requested && client_fd != GDB_INVALID_SOCKET && tx_used == 0) {
+    gdb_socket_close(client_fd);
+    client_fd = GDB_INVALID_SOCKET;
     detach_requested = false;
   }
 #endif
@@ -271,19 +318,25 @@ void gdb_remote_poll(void)
 
 void gdb_remote_close(void)
 {
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-  if (client_fd >= 0) {
-    close(client_fd);
+#if !defined(__EMSCRIPTEN__)
+  if (client_fd != GDB_INVALID_SOCKET) {
+    gdb_socket_close(client_fd);
   }
-  if (listen_fd >= 0) {
-    close(listen_fd);
+  if (listen_fd != GDB_INVALID_SOCKET) {
+    gdb_socket_close(listen_fd);
   }
 #endif
-  client_fd = -1;
-  listen_fd = -1;
+  client_fd = GDB_INVALID_SOCKET;
+  listen_fd = GDB_INVALID_SOCKET;
+#ifdef _WIN32
+  if (winsock_started) {
+    WSACleanup();
+    winsock_started = false;
+  }
+#endif
 }
 int gdb_remote_instruction_hook(unsigned int pc){
- if(listen_fd<0||paused)return 0;
+ if(listen_fd==GDB_INVALID_SOCKET||paused)return 0;
  if(skip_current_once){
   skip_current_once=false;
   if(pc==skip_pc){if(step_state==1)step_state=2;return 0;}
@@ -297,7 +350,7 @@ int gdb_remote_instruction_hook(unsigned int pc){
 }
 int gdb_remote_is_paused(void)
 {
-  return listen_fd >= 0 && paused;
+  return listen_fd != GDB_INVALID_SOCKET && paused;
 }
 
 int gdb_remote_take_resume(void)
