@@ -261,7 +261,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { sys: mingw64, env: x86_64 }
+          # libslirp is available in CLANG64, not the legacy MINGW64 repo.
+          - { sys: clang64, env: clang-x86_64 }
     steps:
       - uses: actions/checkout@v4
         with:
