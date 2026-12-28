@@ -1,17 +1,18 @@
 # CP2200 Ethernet / libslirp milestone
 
-Native Unix and Windows `sq68ux` can optionally emulate the Q68 CP2200 Ethernet controller.
-`sqlay3` is unchanged. The default build has no libslirp dependency.
+Native Linux, macOS and Windows `sq68ux` builds include the Q68 CP2200 Ethernet
+controller and libslirp support by default. `sqlay3` has no network feature or
+libslirp dependency. Runtime networking remains disabled (`--net none`).
 
 ```sh
-cmake -S . -B build-net -DSQ68LAY_ENABLE_SLIRP=ON
+cmake -S . -B build-net
 cmake --build build-net -j
 ./build-net/sq68ux --net slirp --mac 02:51:68:00:00:01 [normal boot options]
 ```
 
 Requires pkg-config and libslirp >= 4.9.0 (tested with 4.9.9), in addition to the
 normal SDL3 dependencies. `net` and `mac` also work as INI keys. Network support
-is off by default at build time; in enabled builds the default backend is `none`.
+is ON by default at build time on Linux, macOS and Windows; the default runtime backend is `none`.
 `none` retains the device model and its synthetic link partner but sends no host
 traffic. `slirp` enables outbound user-mode IPv4 networking, without TAP, root,
 bridging, or port forwarding. Guest networking can access external hosts; it is
@@ -26,6 +27,14 @@ MAC addresses must be exactly six colon-separated hexadecimal octets, nonzero
 and unicast. The default is locally administered; use distinct MACs for separate
 instances. The configured address is stable across resets and appears at flash
 locations 0x1ffa–0x1fff; the rest of the 8 KiB flash reads as erased (0xff).
+
+To build without libslirp, pass `-DSQ68LAY_ENABLE_SLIRP=OFF`; to omit GDB too,
+add `-DSQ68LAY_ENABLE_GDB=OFF`. These are independent options, not forced values.
+Existing CMake cache choices (including old OFF defaults) are preserved: use a
+fresh build directory or explicitly pass ON to adopt the new defaults. Emscripten
+and unrecognized host systems default both options OFF; explicitly enabling
+libslirp on Emscripten is rejected. MCP remains OFF by default and Unix-only.
+macOS received source/platform review only, not a native build/runtime test.
 
 ## Windows cross-build (quasi-msys2 CLANG64)
 
@@ -43,18 +52,20 @@ make -C "$QUASI" install mingw-w64-clang-x86_64-clang \
   mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-libslirp
 
 # Source once in a fresh bash session for the complete configure/build sequence.
+# Initialize without nounset/errexit; optional binfmt setup may fail harmlessly.
+set +eu
 source "$QUASI/env/all.src"
-cmake -S "$REPO" -B "$REPO/build-win-net" -G Ninja \
-  -DSQ68LAY_ENABLE_SLIRP=ON \
-  -DSQ68LAY_ENABLE_GDB=OFF -DSQ68LAY_ENABLE_MCP_BRIDGE=OFF
+set -eu
+cmake -S "$REPO" -B "$REPO/build-win-net" -G Ninja
 cmake --build "$REPO/build-win-net" -j
 # Set SQ68LAY_ENABLE_SLIRP=OFF in a separate build directory for a non-network build.
 ```
 
 `env/all.src` supplies the compiler wrappers, CMake toolchain and Windows
 pkg-config paths. Its optional binfmt registration is not needed when invoking
-Wine explicitly. GDB and MCP remain Unix-only; Emscripten networking remains
-unsupported. Both `sq68ux.exe` and `sqlay3.exe` build; only network-enabled
+Wine explicitly. GDB is built by default for both Windows executables; MCP
+remains optional and Unix-only. Emscripten networking remains unsupported.
+Both `sq68ux.exe` and `sqlay3.exe` build; only network-enabled
 `sq68ux.exe` has `--net`/`--mac` options or imports libslirp.
 
 The Windows backend uses pointer-sized `SOCKET` fields, `WSAPoll` with timeout
