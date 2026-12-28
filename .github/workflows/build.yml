@@ -97,7 +97,7 @@ jobs:
         if: ${{ github.event.inputs.build_enabled_x86_64 != 'false' }}
         run: |
           sudo add-apt-repository ppa:hrzhu/sdl3-backport
-          sudo apt-get install -y git cmake libsdl3-dev
+          sudo apt-get install -y git cmake libsdl3-dev libslirp-dev pkg-config
       - name: Configure CMake
         if: ${{ github.event.inputs.build_enabled_x86_64 != 'false' }}
         run: |
@@ -167,7 +167,7 @@ jobs:
             case "${{ matrix.distro }}" in
               ubuntu*|jessie|stretch|buster|bullseye)
                 apt-get update  -q -y
-                apt-get install -q -y git libsdl3-dev cmake gcc g++ make
+                apt-get install -q -y git libsdl3-dev libslirp-dev pkg-config cmake gcc g++ make
                 ;;
             esac
           run: |
@@ -218,7 +218,7 @@ jobs:
           sysctl machdep.cpu.brand_string
       - name: Install Dependencies
         run: |
-          brew install sdl3
+          brew install sdl3 libslirp pkgconf
       - name: Configure CMake
         if: ${{ github.event.inputs.build_enabled_macos != 'false' }}
         run: |
@@ -280,6 +280,8 @@ jobs:
             zip
             mingw-w64-${{matrix.env}}-cc
             mingw-w64-${{matrix.env}}-sdl3
+            mingw-w64-${{matrix.env}}-libslirp
+            mingw-w64-${{matrix.env}}-pkgconf
             mingw-w64-${{matrix.env}}-cmake
             mingw-w64-${{matrix.env}}-make
       - name: Configure CMake
