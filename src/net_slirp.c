@@ -160,6 +160,17 @@ net_slirp_t* net_slirp_open(net_receive_fn receive, void* opaque)
   }
   return s;
 }
+int net_slirp_hostfwd(net_slirp_t* s, bool udp, uint16_t host_port,
+    uint16_t guest_port)
+{
+  struct in_addr host_addr, guest_addr;
+  if (!s || !host_port || !guest_port ||
+      inet_pton(AF_INET, "127.0.0.1", &host_addr) != 1 ||
+      inet_pton(AF_INET, "10.0.2.15", &guest_addr) != 1)
+    return -1;
+  return slirp_add_hostfwd(s->slirp, udp, host_addr, host_port, guest_addr,
+      guest_port);
+}
 void net_slirp_input(net_slirp_t* s, const uint8_t* buf, size_t len)
 {
   if (s && len >= 14 && len <= 1514)
