@@ -2,6 +2,7 @@
 #include "q68_net.h"
 #include "cp2200.h"
 #include "net_slirp.h"
+#include <stdlib.h>
 #include <string.h>
 static cp2200_t device;
 static net_slirp_t* backend;
@@ -28,7 +29,26 @@ static int hex(char c)
     return c - 'A' + 10;
   return -1;
 }
-int q68_net_open(const char* name, const char* text)
+static int add_hostfwd(const char* spec)
+{
+  char* end;
+  unsigned long host_port, guest_port;
+  bool udp;
+  if (!spec || (strncmp(spec, "tcp:", 4) && strncmp(spec, "udp:", 4)))
+    return -1;
+  udp = spec[0] == 'u';
+  host_port = strtoul(spec + 4, &end, 10);
+  if (end == spec + 4 || *end != ':' || host_port == 0 || host_port > 65535)
+    return -1;
+  const char* guest = end + 1;
+  guest_port = strtoul(guest, &end, 10);
+  if (end == guest || *end || guest_port == 0 || guest_port > 65535)
+    return -1;
+  return net_slirp_hostfwd(backend, udp, (uint16_t)host_port,
+      (uint16_t)guest_port);
+}
+int q68_net_open(const char* name, const char* text, int hostfwd_count,
+    const char* const* hostfwd)
 {
   uint8_t mac[6];
   if (!name || !text || strlen(text) != 17)
@@ -51,6 +71,14 @@ int q68_net_open(const char* name, const char* text)
     backend = net_slirp_open(receive, NULL);
     if (!backend)
       return -1;
+    for (int i = 0; i < hostfwd_count; i++) {
+      if (add_hostfwd(hostfwd[i])) {
+        q68_net_close();
+        return -1;
+      }
+    }
+  } else if (hostfwd_count) {
+    return -1;
   }
   opened = true;
   return 0;
