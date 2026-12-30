@@ -15,9 +15,17 @@ normal SDL3 dependencies. `net` and `mac` also work as INI keys. Network support
 is ON by default at build time on Linux, macOS and Windows; the default runtime backend is `none`.
 `none` retains the device model and its synthetic link partner but sends no host
 traffic. `slirp` enables outbound user-mode IPv4 networking, without TAP, root,
-bridging, or port forwarding. Guest networking can access external hosts; it is
-not a security sandbox. Host-loopback access and libslirp's unsafe protocol
-emulation helpers are disabled. Do not expose an untrusted guest unnecessarily.
+bridging, or port forwarding by default. Optional host-loopback port forwards
+can expose selected host TCP/UDP ports to guest **10.0.2.15**; guest networking
+can also access external hosts. It is not a security sandbox. Guest access to
+host services and libslirp's unsafe protocol emulation helpers are disabled.
+Do not expose an untrusted guest unnecessarily.
+
+Forwarding binds only to host loopback. For example, expose guest SSH on host
+port 2222 with `--hostfwd tcp:2222:22`; UDP uses `udp:host-port:guest-port`.
+Repeat `--hostfwd` to add more rules, or use repeated `hostfwd` keys in the INI
+file. Both host and guest ports must be 1–65535; the guest destination is
+10.0.2.15. A bind conflict or invalid rule prevents startup.
 
 Suggested static guest settings: address **10.0.2.15**, mask **255.255.255.0**,
 gateway **10.0.2.2**, DNS **10.0.2.3**. Libslirp also supplies DHCP. A booted

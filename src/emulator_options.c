@@ -164,6 +164,7 @@ struct emuOpts emuOptions[] = {
 #ifdef SQ68LAY_SLIRP
   { "net", "", "Ethernet backend: none or slirp (outbound NAT)", EMU_OPT_CHAR, 0, "none", NULL },
   { "mac", "", "CP2200 MAC address (unicast xx:xx:xx:xx:xx:xx)", EMU_OPT_CHAR, 0, "02:51:68:00:00:01", NULL },
+  { "hostfwd", "", "Forward host loopback port: tcp:host:guest or udp:host:guest (repeatable)", EMU_OPT_DEV, 0, NULL, NULL },
 #endif
   { "smsqe", "", "smsqe image to load (at 0x32000)", EMU_OPT_CHAR, 0,
       NULL, NULL },

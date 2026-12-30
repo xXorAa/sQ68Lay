@@ -3,7 +3,8 @@
 #define Q68_NET_H
 #include <stdbool.h>
 #include <stdint.h>
-int q68_net_open(const char* backend, const char* mac);
+int q68_net_open(const char* backend, const char* mac, int hostfwd_count,
+    const char* const* hostfwd);
 void q68_net_close(void);
 bool q68_net_address(uint32_t);
 uint8_t q68_net_read(uint32_t);

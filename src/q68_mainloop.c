@@ -44,7 +44,12 @@ void* emulatorInitEmulation(void)
   uint32_t initPc = 0;
 
 #ifdef SQ68LAY_SLIRP
-  if (q68_net_open(emulatorOptionString("net"), emulatorOptionString("mac")) != 0) {
+  int hostfwd_count = emulatorOptionDevCount("hostfwd");
+  const char* hostfwd[hostfwd_count ? hostfwd_count : 1];
+  for (int i = 0; i < hostfwd_count; i++)
+    hostfwd[i] = emulatorOptionDev("hostfwd", i);
+  if (q68_net_open(emulatorOptionString("net"), emulatorOptionString("mac"),
+          hostfwd_count, hostfwd) != 0) {
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Invalid net/mac option or libslirp initialization failed");
     return NULL;
   }
